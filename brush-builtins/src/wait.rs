@@ -31,32 +31,37 @@ impl WaitCommand {
         &self,
         context: brush_core::ExecutionContext<'_, SE>,
     ) -> Result<ExecutionResult, brush_core::Error> {
-        let mut job_ids = Vec::with_capacity(self.ids.len());
-        for id in &self.ids {
-            if !id.starts_with('%') {
-                return error::unimp("wait with process IDs");
+        let waits: Vec<_> = {
+            let mut requested_jobs = Vec::with_capacity(self.ids.len());
+            for id in &self.ids {
+                if !id.starts_with('%') {
+                    return error::unimp("wait with process IDs");
+                }
+                if let Some(job) = context.shell.jobs_mut().resolve_job_spec(id) {
+                    requested_jobs.push(std::ptr::from_ref::<jobs::Job>(job));
+                } else {
+                    writeln!(
+                        context.stderr(),
+                        "{}: no such job: {}",
+                        context.command_name,
+                        id
+                    )?;
+                }
             }
-            if let Some(job) = context.shell.jobs_mut().resolve_job_spec(id) {
-                job_ids.push(job.id);
-            } else {
-                writeln!(
-                    context.stderr(),
-                    "{}: no such job: {}",
-                    context.command_name,
-                    id
-                )?;
-            }
-        }
 
-        let waits: Vec<_> = context
-            .shell
-            .jobs_mut()
-            .jobs
-            .iter_mut()
-            .filter(|job| matches!(job.state, jobs::JobState::Running))
-            .filter(|job| self.ids.is_empty() || job_ids.contains(&job.id))
-            .map(|job| Box::pin(job.wait()))
-            .collect();
+            context
+                .shell
+                .jobs_mut()
+                .jobs
+                .iter_mut()
+                .filter(|job| matches!(job.state, jobs::JobState::Running))
+                .filter(|job| {
+                    self.ids.is_empty()
+                        || requested_jobs.contains(&std::ptr::from_ref::<jobs::Job>(job))
+                })
+                .map(|job| Box::pin(job.wait()))
+                .collect()
+        };
 
         if waits.is_empty() {
             return Ok(ExecutionExitCode::NotFound.into());

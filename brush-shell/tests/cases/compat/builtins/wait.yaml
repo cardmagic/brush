@@ -41,6 +41,13 @@ cases:
     stdin: |
       { sleep 0.1; exit 3; } & { sleep 0.3; exit 4; } & { sleep 0.2; exit 5; } & wait -n %2 %3; echo "first: $?"; wait -n %2; echo "second: $?"; wait -n %1; echo "third: $?"
 
+  - name: "wait -n %+ waits only for the current job after an earlier job ends"
+    stdin: |
+      sleep 0.1 &
+      { sleep 0.8; exit 3; } &
+      sleep 0.3
+      { sleep 1.4; exit 5; } & wait -n %+; echo "status: $?"
+
   - name: "wait -n in a loop returns each job once"
     stdin: |
       for i in 1 2 3; do { sleep "0.$i"; exit "$i"; } & done; for i in 1 2 3; do wait -n; echo "got: $?"; done; wait -n; echo "after: $?"
